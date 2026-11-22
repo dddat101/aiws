@@ -364,10 +364,30 @@ Evaluate all 5 architectural axes (including build dependencies, lock boundaries
 
 | Variable | Default Value | Description |
 | :--- | :--- | :--- |
-| `AI_WORKSPACE_DIR` | `~/.ai_workspaces/<project_name>` | Overrides the external storage directory path (useful when two repos share the same folder basename). |
+| `AI_WORKSPACE_ROOT` | `~/.ai_workspaces` | Persistent base directory where all project knowledge bases are stored (`<root>/<project_name>`). Recommended for `~/.bashrc`. Can also be passed via `-r` / `--storage-root <dir>`. |
+| `AI_WORKSPACE_DIR` | `${AI_WORKSPACE_ROOT}/<project_name>` | Exact external storage directory override for a single project (useful when two repos share the same folder basename). Takes precedence over `AI_WORKSPACE_ROOT`. Can also be passed via `-s` / `--storage-dir <dir>`. |
 | `TARGET_CODEBASE` | Current Git toplevel (`pwd`) | Overrides the target host repository path when invoking commands outside the repo tree. |
 | `MAX_STATIC_SYMBOLS` | `80` | Maximum number of internal/static helper functions included in `## 4. Symbol Coordinates` during `bootstrap` (`0` = unlimited). |
 | `DRY_RUN` | `false` | Set to `true` (or pass `-d` / `--dry-run`) to preview any command without modifying disk state. |
+
+### Setting a Persistent Custom Storage Location
+To store all knowledge bases outside your home directory permanently (e.g., on a dedicated data partition or synced folder), add `AI_WORKSPACE_ROOT` to your `~/.bashrc` (or `~/.zshrc`):
+
+```bash
+export AI_WORKSPACE_ROOT="/data/ai_workspaces"
+```
+
+Reload your shell (`source ~/.bashrc`) and initialize your repository as usual:
+```bash
+ai-workspace init /path/to/my_project
+# Knowledge base is stored at: /data/ai_workspaces/my_project
+```
+
+**Storage Resolution Precedence:**
+1. `-s` / `--storage-dir <dir>` or `AI_WORKSPACE_DIR` (exact per-project path)
+2. `-r` / `--storage-root <dir>` or `AI_WORKSPACE_ROOT` (`<root>/<project_name>`)
+3. Existing `.ai` symlink target inside the repository (ensures non-interactive shells and Git hooks continue resolving custom locations)
+4. Default fallback: `~/.ai_workspaces/<project_name>`
 
 ---
 

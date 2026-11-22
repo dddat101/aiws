@@ -205,6 +205,18 @@ provision_workspace() {
                     grep -Ev '^(#!/|set -e)' "${hook_src}" >> "${hook_dst}"
                     chmod +x "${hook_dst}"
                 fi
+            elif ! grep -Fq "AI_WORKSPACE_ROOT" "${hook_dst}" 2>/dev/null; then
+                # Upgrade legacy ai-workspace hook to support AI_WORKSPACE_ROOT and symlink resolution
+                if [[ "${DRY_RUN}" == "true" ]]; then
+                    log_info "[DRY-RUN] Would upgrade legacy ai-workspace hook block in ${hook_dst}"
+                else
+                    if [[ "$(wc -l < "${hook_dst}")" -le 7 ]] && grep -Fq 'AI_SYNC_SCRIPT="${AI_WORKSPACE_DIR:-${HOME}/.ai_workspaces/' "${hook_dst}"; then
+                        cp "${hook_src}" "${hook_dst}"
+                    else
+                        sed -i 's|AI_SYNC_SCRIPT="${AI_WORKSPACE_DIR:-${HOME}/.ai_workspaces/|AI_SYNC_SCRIPT="${AI_WORKSPACE_DIR:-${AI_WORKSPACE_ROOT:-${HOME}/.ai_workspaces}/|g' "${hook_dst}"
+                    fi
+                    chmod +x "${hook_dst}"
+                fi
             fi
         done
         if [[ "${DRY_RUN}" == "false" ]]; then

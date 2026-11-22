@@ -43,11 +43,18 @@ usage() {
         "  help                         Show this help message" \
         "" \
         "Options:" \
+        "  -r, --storage-root <dir>     Base directory for all workspaces (default: \$AI_WORKSPACE_ROOT or ~/.ai_workspaces)" \
+        "  -s, --storage-dir <dir>      Exact external storage directory for this project (overrides --storage-root)" \
         "  -d, --dry-run                Preview actions without modifying files or git state" \
         "  -h, --help                   Show command help" \
         "" \
+        "Environment:" \
+        "  AI_WORKSPACE_ROOT            Persistent base directory for all workspaces (recommended for ~/.bashrc)" \
+        "  AI_WORKSPACE_DIR             Exact external storage path override for a single project" \
+        "" \
         "Examples:" \
         "  ai-workspace init /path/to/my_project" \
+        "  ai-workspace --storage-root /data/ai_workspaces init /path/to/my_project" \
         "  ai-workspace bootstrap net/driver drivers/net/ethernet/core/" \
         "  ai-workspace slice net_rx_action" \
         "  ai-workspace refresh-coords net/driver" \
@@ -93,6 +100,40 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         -d|--dry-run)
             export DRY_RUN=true
+            shift
+            ;;
+        -r|--storage-root)
+            if [[ $# -lt 2 || -z "$2" ]]; then
+                log_error "Option '$1' requires a directory path argument."
+                usage 1
+            fi
+            export AI_WORKSPACE_ROOT="$2"
+            shift 2
+            ;;
+        --storage-root=*)
+            opt_val="${1#*=}"
+            if [[ -z "${opt_val}" ]]; then
+                log_error "Option '--storage-root' requires a non-empty directory path."
+                usage 1
+            fi
+            export AI_WORKSPACE_ROOT="${opt_val}"
+            shift
+            ;;
+        -s|--storage-dir)
+            if [[ $# -lt 2 || -z "$2" ]]; then
+                log_error "Option '$1' requires a directory path argument."
+                usage 1
+            fi
+            export AI_WORKSPACE_DIR="$2"
+            shift 2
+            ;;
+        --storage-dir=*)
+            opt_val="${1#*=}"
+            if [[ -z "${opt_val}" ]]; then
+                log_error "Option '--storage-dir' requires a non-empty directory path."
+                usage 1
+            fi
+            export AI_WORKSPACE_DIR="${opt_val}"
             shift
             ;;
         -h|--help)

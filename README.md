@@ -94,9 +94,15 @@ You can initialize the workspace from any directory by passing the target reposi
 ./install_ai_workspace.sh /path/to/target_repository
 ```
 
-**Options:**
+**Options & Storage Location:**
+- `-r, --storage-root <dir>`: Specify the base directory for all workspaces (`<dir>/<project_name>`).
+- `-s, --storage-dir <dir>`: Override the exact external storage path for a single project (takes precedence over `--storage-root`).
 - `-d, --dry-run`: Preview all operations without modifying files or directories.
-- `AI_WORKSPACE_DIR`: Override external storage path (default: `~/.ai_workspaces/<project_name>`).
+- `AI_WORKSPACE_ROOT`: Persistent base directory for all workspaces (default: `~/.ai_workspaces`). Add to `~/.bashrc` to relocate all knowledge bases permanently:
+  ```bash
+  export AI_WORKSPACE_ROOT="/data/ai_workspaces"
+  ```
+- `AI_WORKSPACE_DIR`: Exact per-project storage path override (default: `${AI_WORKSPACE_ROOT}/<project_name>`).
 
 ---
 

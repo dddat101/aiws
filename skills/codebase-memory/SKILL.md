@@ -71,7 +71,7 @@ Missing `.ai/` knowledge means inspect source directly—never halt a review.
 
 - **Canonical Coordinates:** Always format symbols as `` `symbol_name()` (`path/to/file:line`) `` or `` `struct name` (`path/to/file:line`) `` so `slice` and `refresh-coords` parse them cleanly.
 - **Sanitization:** Keep all `.ai/` entries 100% generic—no customer names, vendor identifiers, credentials, or keys.
-- **Workspace & Index Sync:** Resolve `.ai/` symlinks / `AI_WORKSPACE_DIR`. CLI commands (`bootstrap`, `reindex`, `refresh-coords`, `sync`) stage only their target files, preserving WIP. Update `**Overall Status:**` in the domain header and run `bash ./.ai/ai-workspace reindex` (preserves all 4 status markers) or update `.ai/index.md` directly.
+- **Workspace & Index Sync:** Resolve `.ai/` symlinks / `AI_WORKSPACE_ROOT` / `AI_WORKSPACE_DIR`. CLI commands (`bootstrap`, `reindex`, `refresh-coords`, `sync`) stage only their target files, preserving WIP. Update `**Overall Status:**` in the domain header and run `bash ./.ai/ai-workspace reindex` (preserves all 4 status markers) or update `.ai/index.md` directly.
 
 ## 5. Contextual Next-Step Suggestions
 
