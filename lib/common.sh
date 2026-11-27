@@ -23,9 +23,9 @@ run_cmd() {
     "$@"
 }
 
-# Safe regex escape helper
+# Safe regex escape helper (also escapes '/' and '|' for sed address delimiters)
 escape_regex() {
-    printf '%s\n' "$1" | sed 's/[.[\*^$()+?{|]/\\&/g'
+    printf '%s\n' "$1" | sed 's#[.[\*^$()+?{|/]#\\&#g'
 }
 
 # Normalize a directory path (expand leading ~, resolve relative paths, strip trailing slashes)

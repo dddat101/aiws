@@ -305,7 +305,9 @@ registry_mark_stale() {
             fi
 
             if [[ -f "${INDEX_FILE}" ]] && grep -Fq "${rel_md_path}" "${INDEX_FILE}"; then
-                sed --follow-symlinks -i -E "\|${rel_md_path}| s/\[(VERIFIED|STATIC)\]/[NEEDS_REVERIFY]/g" "${INDEX_FILE}"
+                local escaped_rel_md
+                escaped_rel_md="$(escape_regex "${rel_md_path}")"
+                sed --follow-symlinks -i -E "\|${escaped_rel_md}| s/\[(VERIFIED|STATIC)\]/[NEEDS_REVERIFY]/g" "${INDEX_FILE}"
                 touched_files+=("${INDEX_FILE}")
             fi
             touched_files+=("${md_file}")
