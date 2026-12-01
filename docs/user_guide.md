@@ -129,7 +129,8 @@ ai-workspace init [OPTIONS] [target_codebase_directory]
   - Deploys `index.md`, `conventions.md`, `lessons_learned.md`, `domains/_template.md`, and `AGENTS.md` (if not already present).
   - Links `.ai` and `AGENTS.md` into the target codebase and adds them to `.git/info/exclude`.
   - Supports standard Git repositories, **Git worktrees**, **submodules**, and **`repo`** workspaces via `git rev-parse --git-common-dir`.
-  - Appends `ai-workspace` triggers idempotently into `pre-commit` and `post-merge` hooks without overwriting existing team hooks.
+  - Appends `ai-workspace` triggers idempotently into `pre-commit`, `post-merge`, and passive `post-checkout` hooks without overwriting existing team hooks.
+  - Initializes a fresh external memory repository on the target codebase's active Git branch when available.
 
 ---
 
@@ -221,14 +222,18 @@ ai-workspace sync --cached
 
 # Check a specific commit range (used by post-merge hook or manual audit)
 ai-workspace sync HEAD~3..HEAD
+
+# Override the branch-mismatch guard when codebase and memory branches intentionally differ
+ai-workspace sync --force --cached
 ```
 
 **How Precision `sync` Works:**
 1. **Self-Heals Symlinks:** Recreates `.ai` and `AGENTS.md` symlinks if they were removed by `git clean -fdX`.
-2. **Eliminates Basename Collisions:** Matches modified files by full relative path (`src/mod_a/util.c`) or verifies the file belongs to the domain's `**Source paths:**` before matching—so modifying `mod_a/util.c` never falsely invalidates `mod_b`.
-3. **Auto-Heals Drifted Coordinates:** Automatically updates shifted line numbers for unchanged functions in affected domains.
-4. **Function-Level Invalidation:** Parses `git diff -U0` hunk headers to identify exact modified functions/structs (`modified symbols: ...`), marking only the affected execution flows as `[NEEDS_REVERIFY]` while keeping unrelated verified flows intact.
-5. **Scoped Git Commit:** Commits only the updated domain files and `index.md` to the external AI Git repository without touching unrelated uncommitted WIP.
+2. **Branch-Mismatch Guard:** Skips modifying `.ai/` with a warning if the codebase and memory branches diverge (or on detached HEAD) unless `--force` is provided, preventing accidental writes to an unrelated memory branch.
+3. **Eliminates Basename Collisions:** Matches modified files by full relative path (`src/mod_a/util.c`) or verifies the file belongs to the domain's `**Source paths:**` before matching—so modifying `mod_a/util.c` never falsely invalidates `mod_b`.
+4. **Auto-Heals Drifted Coordinates:** Automatically updates shifted line numbers for unchanged functions in affected domains.
+5. **Function-Level Invalidation:** Parses `git diff -U0` hunk headers to identify exact modified functions/structs (`modified symbols: ...`), marking only the affected execution flows as `[NEEDS_REVERIFY]` while keeping unrelated verified flows intact.
+6. **Scoped Git Commit:** Commits only the updated domain files and `index.md` to the external AI Git repository without touching unrelated uncommitted WIP.
 
 ---
 
@@ -245,8 +250,8 @@ ai-workspace reindex [--dry-run]
 
 ---
 
-### 5.8 `status` — Inspect Health & Actionable Prompt Suggestions
-Displays a formatted overview of all domains, their verification states, and context-aware next steps.
+### 5.8 `status` — Inspect Health, Branch Alignment & Prompt Suggestions
+Displays codebase vs. memory branch alignment, uncommitted memory changes, a formatted overview of all domains, their verification states, and context-aware next steps.
 
 ```bash
 ai-workspace status
@@ -256,6 +261,7 @@ ai-workspace status
 ```text
 [*] AI Workspace Status for: my_project
 [*] External storage: /home/user/.ai_workspaces/my_project
+[*] Codebase branch: main | Memory branch: main [MATCH]
 
 Domain / Module                Status          Knowledge File
 ------------------------------ --------------- ------------------------------
@@ -272,6 +278,38 @@ Suggested Next Steps & Prompts:
   [SKELETON] net/daemon:
     Prompt: "Complete knowledge for net/daemon in .ai/domains/net/daemon.md using './.ai/ai-workspace slice', trace core execution flows, and promote to [STATIC]."
 ```
+
+---
+
+### 5.9 `branch`, `checkout`, and `save` — Manual Memory Branch Management
+The installed `post-checkout` hook is strictly read-only: when you switch branches in the host codebase, it prints a warning if `.ai` memory is on a different branch without modifying memory state. Use these helpers to switch branches, fork dedicated knowledge branches, or commit memory snapshots manually:
+
+```bash
+# Inspect branch alignment ([MATCH]/[MISMATCH]/[DETACHED]) and list memory branches
+ai-workspace branch
+
+# Commit all pending manual edits in the external memory repository
+ai-workspace save -m "Record updated packet path"
+
+# Commit only specific memory files (or preview with --dry-run)
+ai-workspace save -m "Update driver notes" .ai/domains/net/driver.md
+ai-workspace save --dry-run
+
+# Switch memory to an existing branch (omitting <branch> targets active codebase branch)
+ai-workspace checkout
+ai-workspace checkout release/v1
+
+# Fork a new memory branch inheriting from current HEAD or an explicit base
+ai-workspace checkout -b
+ai-workspace checkout -b feature/new-api --from main
+
+# Delete an obsolete memory branch (-D forces deletion of unmerged branches)
+ai-workspace branch delete old-branch
+ai-workspace branch delete -D abandoned-branch
+```
+
+- **Dirty Guard:** `checkout` refuses to switch if the external memory repository has uncommitted or untracked changes, prompting you to run `ai-workspace save` first.
+- **Passive Hook:** `post-checkout` ignores file checkouts (`git checkout -- <file>`), stays silent when branches match, and always exits `0`.
 
 ---
 

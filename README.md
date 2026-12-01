@@ -18,7 +18,8 @@ In massive repositories (monolithic firmware, operating system kernels, large ne
 - **Zero Footprint in Upstream Git:** Stores all knowledge documents, agent skills, and rules outside the source tree in `~/.ai_workspaces/<project_name>/`.
 - **Transparent Local Access:** Bridges assets into the local repository via symlinks (`.ai`, `.agent`, `AGENTS.md`) and hides them entirely from Git using `.git/info/exclude`.
 - **2-Tier Lazy Context Loading & Surgical Slicing:** Equips AI agents with a fast routing index (`.ai/index.md`) that maps modules and top symbols to domain files (`.ai/domains/<domain>.md`), plus `ai-workspace slice` to extract exact function/struct blocks, saving 95%+ of context tokens.
-- **Function-Level Staleness Tracking & Auto Drift Healing:** Uses Git hooks (`pre-commit`, `post-merge`) to detect changes in tracked source files (`*.c`, `*.h`, `*.cpp`, `*.py`, `*.sh`, etc.), automatically heals shifted line coordinates for unchanged functions, and flags modified execution flows with `[NEEDS_REVERIFY]`.
+- **Function-Level Staleness Tracking & Auto Drift Healing:** Uses Git hooks (`pre-commit`, `post-merge`) to detect changes in tracked source files (`*.c`, `*.h`, `*.cpp`, `*.py`, `*.sh`, etc.), automatically heals shifted line coordinates for unchanged functions, and flags modified execution flows with `[NEEDS_REVERIFY]` (guarded against mutating mismatched memory branches unless `--force` is passed).
+- **Manual Memory Branch Isolation & Drift Alerts:** Keeps the external memory repository's branches aligned on demand via `ai-workspace branch`, `ai-workspace checkout`, and `ai-workspace save`, backed by a passive, read-only `post-checkout` hook that warns whenever codebase and memory branches diverge.
 - **Dual-Repository Isolation:** Tracks knowledge evolution and agent learning in an independent, local Git repository.
 - **Polyglot & Multi-Language Support:** First-class symbol extraction and call graph tracing across C/C++, Python (including Pytest test suites and fixtures), and Shell scripts.
 
@@ -31,7 +32,8 @@ In massive repositories (monolithic firmware, operating system kernels, large ne
 │               Host Codebase Repository                 │
 │  - Source Files (*.c, *.h, *.py, *.sh, *.cpp)          │
 │  - .git/info/exclude  ──> Ignores .ai, .agent, AGENTS   │
-│  - .git/hooks/        ──> pre-commit, post-merge       │
+│  - .git/hooks/        ──> pre-commit, post-merge,      │
+│                           post-checkout (warning-only) │
 │  - .ai/               ──> Symlink to external storage  │
 │  - .agent/            ──> Symlink to external skills   │
 │  - AGENTS.md          ──> Symlink to external rules    │
@@ -60,6 +62,7 @@ ai_workspace_project/
 │   ├── common.sh                 # Environment resolution, logging, error traps
 │   ├── symbol_extractor.sh       # Internal Seam: Ctags & regex symbol engine
 │   ├── knowledge_registry.sh     # Internal Seam: Domain state machine & staleness engine
+│   ├── branch_manager.sh         # Internal Seam: Manual memory branch helpers & drift checks
 │   └── workspace_provisioner.sh  # Internal Seam: Dual-repo initialization & symlinks
 ├── scripts/
 │   ├── bootstrap_domain.sh       # Backward-compatible wrapper -> ai-workspace bootstrap
@@ -71,7 +74,8 @@ ai_workspace_project/
 │   ├── lessons_learned.md        # Runtime lessons & anti-patterns template
 │   └── hooks/
 │       ├── pre-commit            # Git hook detecting staged changes
-│       └── post-merge            # Git hook detecting merged changes
+│       ├── post-merge            # Git hook detecting merged changes
+│       └── post-checkout         # Passive read-only hook warning on branch mismatch
 ├── skills/
 │   └── codebase-memory/
 │       └── SKILL.md              # 3-Phase Agent Memory & Verification Skill
@@ -186,6 +190,28 @@ If domain files are added, removed, or their statuses are updated directly by AI
 - Automatically synchronizes domain statuses (`[VERIFIED]`, `[NEEDS_REVERIFY]`, `[SKELETON]`) with `.ai/index.md` while preserving customized keywords.
 - Discovers and registers any new domain files missing from the index.
 - Identifies and warns about any orphaned entries.
+
+### Step 4.5: Manage Memory Branches Manually (`branch`, `checkout`, `save`)
+When switching the target codebase to another Git branch, the installed `post-checkout` hook stays strictly read-only and prints an advisory notice if the codebase branch differs from the active memory branch. Use the built-in CLI helpers to manage memory branches and commits explicitly without leaving the codebase directory:
+
+```bash
+# Inspect codebase vs. memory branch alignment and list memory branches
+./.ai/ai-workspace branch
+
+# Save pending manual edits in .ai/ before switching memory branches
+./.ai/ai-workspace save -m "Document updated initialization flow"
+
+# Switch memory to the existing branch matching the active codebase branch
+./.ai/ai-workspace checkout
+
+# Fork a new memory branch matching the codebase branch (optionally from a specific base)
+./.ai/ai-workspace checkout -b --from main
+
+# Delete an obsolete memory branch (-D to force delete unmerged branches)
+./.ai/ai-workspace branch delete old-feature
+```
+
+> **Mismatch Protection:** If you intentionally stay on an existing memory branch (e.g., `main`) while working on a different codebase branch, `ai-workspace sync` skips automatic `[NEEDS_REVERIFY]` edits with a warning unless `--force` is passed.
 
 ### Step 5: Interacting with AI Coding Agents
 AI coding agents equipped with the `codebase-memory` skill follow a 3-Phase protocol:

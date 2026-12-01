@@ -30,11 +30,20 @@ provision_workspace() {
             log_info "[DRY-RUN] Would initialize Git repository at ${EXTERNAL_BASE}"
         else
             git -C "${EXTERNAL_BASE}" init -q
+            local cb_init_branch=""
+            if declare -F kb_codebase_branch >/dev/null 2>&1; then
+                cb_init_branch="$(kb_codebase_branch)"
+            elif git -C "${CODEBASE_ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+                cb_init_branch="$(git -C "${CODEBASE_ROOT}" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+            fi
+            if [[ -n "${cb_init_branch}" ]]; then
+                git -C "${EXTERNAL_BASE}" symbolic-ref HEAD "refs/heads/${cb_init_branch}" 2>/dev/null || true
+            fi
             if ! git -C "${EXTERNAL_BASE}" config user.email >/dev/null 2>&1; then
                 git -C "${EXTERNAL_BASE}" config user.email "ai-workspace@local"
                 git -C "${EXTERNAL_BASE}" config user.name "AI Workspace"
             fi
-            log_info "Initialized independent Git repository at ${EXTERNAL_BASE}"
+            log_info "Initialized independent Git repository at ${EXTERNAL_BASE}${cb_init_branch:+ (branch: ${cb_init_branch})}"
         fi
     fi
 
@@ -189,23 +198,28 @@ provision_workspace() {
         local hooks_dir="${git_common_dir}/hooks"
         run_cmd mkdir -p "${hooks_dir}"
 
-        for hook_name in "pre-commit" "post-merge"; do
+        for hook_name in "pre-commit" "post-merge" "post-checkout"; do
             local hook_src="${source_root}/templates/hooks/${hook_name}"
             local hook_dst="${hooks_dir}/${hook_name}"
             [[ ! -f "${hook_src}" ]] && continue
 
+            local hook_marker="sync_ai_kb.sh"
+            if [[ "${hook_name}" == "post-checkout" ]]; then
+                hook_marker="branch --check"
+            fi
+
             if [[ ! -f "${hook_dst}" ]]; then
                 run_cmd cp "${hook_src}" "${hook_dst}"
                 [[ "${DRY_RUN}" == "false" ]] && chmod +x "${hook_dst}"
-            elif ! grep -Fq "sync_ai_kb.sh" "${hook_dst}" 2>/dev/null; then
+            elif ! grep -Fq "${hook_marker}" "${hook_dst}" 2>/dev/null; then
                 if [[ "${DRY_RUN}" == "true" ]]; then
                     log_info "[DRY-RUN] Would append ai-workspace hook block to existing ${hook_dst}"
                 else
-                    printf "\n# --- ai-workspace hook integration ---\n" >> "${hook_dst}"
+                    printf "\n# --- ai-workspace hook integration (%s) ---\n" "${hook_name}" >> "${hook_dst}"
                     grep -Ev '^(#!/|set -e)' "${hook_src}" >> "${hook_dst}"
                     chmod +x "${hook_dst}"
                 fi
-            elif ! grep -Fq "AI_WORKSPACE_ROOT" "${hook_dst}" 2>/dev/null; then
+            elif [[ "${hook_name}" != "post-checkout" ]] && ! grep -Fq "AI_WORKSPACE_ROOT" "${hook_dst}" 2>/dev/null; then
                 # Upgrade legacy ai-workspace hook to support AI_WORKSPACE_ROOT and symlink resolution
                 if [[ "${DRY_RUN}" == "true" ]]; then
                     log_info "[DRY-RUN] Would upgrade legacy ai-workspace hook block in ${hook_dst}"
@@ -220,7 +234,7 @@ provision_workspace() {
             fi
         done
         if [[ "${DRY_RUN}" == "false" ]]; then
-            log_info "Configured Git hooks (pre-commit, post-merge) in ${hooks_dir}"
+            log_info "Configured Git hooks (pre-commit, post-merge, post-checkout) in ${hooks_dir}"
         fi
     fi
 

@@ -328,6 +328,9 @@ registry_mark_stale() {
 registry_print_status() {
     log_info "AI Workspace Status for: ${PROJECT_NAME}"
     log_info "External storage: ${EXTERNAL_BASE}"
+    if declare -F kb_branch_status_summary >/dev/null 2>&1; then
+        kb_branch_status_summary
+    fi
 
     if [[ ! -f "${INDEX_FILE}" ]]; then
         log_warn "Knowledge index does not exist at ${INDEX_FILE}"

@@ -20,6 +20,7 @@ fi
 source "${LIB_DIR}/common.sh"
 source "${LIB_DIR}/symbol_extractor.sh"
 source "${LIB_DIR}/knowledge_registry.sh"
+source "${LIB_DIR}/branch_manager.sh"
 source "${LIB_DIR}/workspace_provisioner.sh"
 
 setup_err_trap
@@ -37,9 +38,12 @@ usage() {
         "  bootstrap <domain> <paths>   Extract symbols and generate domain knowledge skeleton" \
         "  slice <symbol|file:line>     Extract exact function/struct code block for surgical context reading" \
         "  refresh-coords [domain]      Auto-heal drifted symbol line numbers across domain files" \
-        "  sync [DIFF_MODE]             Synchronize staleness flags based on Git diff (--cached or commit range)" \
+        "  sync [--force] [DIFF_MODE]   Synchronize staleness flags based on Git diff (--cached or commit range)" \
+        "  checkout [-b] [branch]       Switch or create a memory branch (defaults to active codebase branch)" \
+        "  branch [list|delete <name>]  Inspect codebase/memory branch alignment or manage memory branches" \
+        "  save [-m <msg>] [paths...]   Stage and commit manual knowledge edits in external memory repo" \
         "  reindex                      Reconcile and synchronize index.md with all domain files" \
-        "  status                       Display summary of registered domains and verification statuses" \
+        "  status                       Display summary of registered domains, branch state, and statuses" \
         "  help                         Show this help message" \
         "" \
         "Options:" \
@@ -59,6 +63,9 @@ usage() {
         "  ai-workspace slice net_rx_action" \
         "  ai-workspace refresh-coords net/driver" \
         "  ai-workspace sync --cached" \
+        "  ai-workspace branch" \
+        "  ai-workspace checkout -b --from main" \
+        "  ai-workspace save -m \"Update driver call flows\"" \
         "  ai-workspace reindex" \
         "  ai-workspace status"
     exit "${1:-0}"
@@ -340,13 +347,20 @@ case "${COMMAND}" in
 
     sync)
         diff_mode="--cached"
+        force_sync=false
         for arg in "${COMMAND_ARGS[@]}"; do
             if [[ "${arg}" == "-h" || "${arg}" == "--help" ]]; then
                 printf "Usage: ai-workspace sync [OPTIONS] [DIFF_MODE]\n\n"
                 printf "Synchronizes staleness flags based on Git diff (--cached or commit range).\n"
+                printf "Skips automatically if codebase and memory branches diverge unless --force is passed.\n\n"
+                printf "Options:\n"
+                printf "  -f, --force           Run sync even when codebase and memory branches do not match\n"
+                printf "  -d, --dry-run         Preview staleness updates without modifying files\n"
                 exit 0
             elif [[ "${arg}" == "-d" || "${arg}" == "--dry-run" ]]; then
                 export DRY_RUN=true
+            elif [[ "${arg}" == "-f" || "${arg}" == "--force" ]]; then
+                force_sync=true
             elif [[ "${arg}" != -* ]]; then
                 diff_mode="${arg}"
             fi
@@ -361,6 +375,18 @@ case "${COMMAND}" in
         if [[ "${DRY_RUN}" == "false" ]]; then
             [[ ! -e "${CODEBASE_ROOT}/.ai" && -d "${AI_DIR}" ]] && ln -sfn "${AI_DIR}" "${CODEBASE_ROOT}/.ai"
             [[ ! -e "${CODEBASE_ROOT}/AGENTS.md" && -f "${EXTERNAL_BASE}/AGENTS.md" ]] && ln -sfn "${EXTERNAL_BASE}/AGENTS.md" "${CODEBASE_ROOT}/AGENTS.md"
+        fi
+
+        if [[ "${force_sync}" == "false" && -d "${EXTERNAL_BASE}/.git" ]]; then
+            cb_branch="$(kb_codebase_branch)"
+            mem_branch="$(kb_memory_branch)"
+            if [[ -z "${cb_branch}" ]]; then
+                log_warn "Skipping sync: codebase is in detached HEAD while .ai memory is on '${mem_branch:-HEAD}' (use '--force' to override)."
+                exit 0
+            elif [[ -n "${mem_branch}" && "${cb_branch}" != "${mem_branch}" ]]; then
+                log_warn "Skipping sync: codebase branch '${cb_branch}' does not match .ai memory branch '${mem_branch}' (use 'ai-workspace checkout [-b]' or 'ai-workspace sync --force')."
+                exit 0
+            fi
         fi
 
         if [[ "${diff_mode}" == "--cached" ]]; then
@@ -379,6 +405,173 @@ case "${COMMAND}" in
         if [[ "${modified_count}" -gt 0 && "${DRY_RUN}" == "false" ]]; then
             log_info "Synchronized ${modified_count} modified domain(s) to AI git repository."
         fi
+        ;;
+
+    checkout)
+        create_branch=false
+        target_branch=""
+        from_base=""
+        idx=0
+        while [[ ${idx} -lt ${#COMMAND_ARGS[@]} ]]; do
+            arg="${COMMAND_ARGS[${idx}]}"
+            case "${arg}" in
+                -h|--help)
+                    printf "Usage: ai-workspace checkout [OPTIONS] [-b] [branch_name] [--from <base_branch>]\n\n"
+                    printf "Switches or creates a branch in the external AI memory repository.\n"
+                    printf "When branch_name is omitted, targets the active codebase branch.\n\n"
+                    printf "Options:\n"
+                    printf "  -b, --create          Create a new memory branch inheriting from --from or current HEAD\n"
+                    printf "  --from <base_branch>  Base branch or commit to fork from (requires -b)\n"
+                    printf "  -d, --dry-run         Preview branch operation without modifying git state\n"
+                    exit 0
+                    ;;
+                -d|--dry-run)
+                    export DRY_RUN=true
+                    ;;
+                -b|--create)
+                    create_branch=true
+                    ;;
+                --from)
+                    idx=$((idx + 1))
+                    if [[ ${idx} -ge ${#COMMAND_ARGS[@]} || -z "${COMMAND_ARGS[${idx}]}" ]]; then
+                        log_error "Option '--from' requires a base branch or commit argument."
+                        exit 1
+                    fi
+                    from_base="${COMMAND_ARGS[${idx}]}"
+                    ;;
+                --from=*)
+                    from_base="${arg#*=}"
+                    if [[ -z "${from_base}" ]]; then
+                        log_error "Option '--from' requires a non-empty base branch or commit."
+                        exit 1
+                    fi
+                    ;;
+                -*)
+                    log_error "Unknown option for checkout: ${arg}"
+                    exit 1
+                    ;;
+                *)
+                    if [[ -z "${target_branch}" ]]; then
+                        target_branch="${arg}"
+                    else
+                        log_error "Unexpected extra argument for checkout: ${arg}"
+                        exit 1
+                    fi
+                    ;;
+            esac
+            idx=$((idx + 1))
+        done
+
+        resolve_workspace_env ""
+        kb_branch_checkout "${create_branch}" "${target_branch}" "${from_base}" || exit $?
+        ;;
+
+    branch)
+        branch_action="list"
+        force_delete=false
+        del_target=""
+        check_flag="1"
+        idx=0
+        while [[ ${idx} -lt ${#COMMAND_ARGS[@]} ]]; do
+            arg="${COMMAND_ARGS[${idx}]}"
+            case "${arg}" in
+                -h|--help)
+                    printf "Usage: ai-workspace branch [list | delete [-D|--force] <branch_name>]\n\n"
+                    printf "Inspects codebase vs. memory branch alignment or manages local memory branches.\n\n"
+                    printf "Subcommands:\n"
+                    printf "  list                  Show branch alignment and list all memory branches (default)\n"
+                    printf "  delete [-D] <branch>  Delete a memory branch (-D forces deletion of unmerged branch)\n"
+                    exit 0
+                    ;;
+                -d|--dry-run)
+                    export DRY_RUN=true
+                    ;;
+                list)
+                    branch_action="list"
+                    ;;
+                delete)
+                    branch_action="delete"
+                    ;;
+                -D|--force)
+                    force_delete=true
+                    ;;
+                --check)
+                    branch_action="check"
+                    if [[ $((idx + 1)) -lt ${#COMMAND_ARGS[@]} && "${COMMAND_ARGS[$((idx + 1))]}" != -* ]]; then
+                        idx=$((idx + 1))
+                        check_flag="${COMMAND_ARGS[${idx}]}"
+                    fi
+                    ;;
+                -*)
+                    log_error "Unknown option for branch: ${arg}"
+                    exit 1
+                    ;;
+                *)
+                    if [[ "${branch_action}" == "delete" && -z "${del_target}" ]]; then
+                        del_target="${arg}"
+                    else
+                        log_error "Unexpected argument for branch: ${arg}"
+                        exit 1
+                    fi
+                    ;;
+            esac
+            idx=$((idx + 1))
+        done
+
+        resolve_workspace_env ""
+        case "${branch_action}" in
+            list)   kb_branch_list || exit $? ;;
+            delete) kb_branch_delete "${force_delete}" "${del_target}" || exit $? ;;
+            check)  kb_branch_check_hook "${check_flag}" ;;
+        esac
+        ;;
+
+    save)
+        save_msg=""
+        save_paths=()
+        idx=0
+        while [[ ${idx} -lt ${#COMMAND_ARGS[@]} ]]; do
+            arg="${COMMAND_ARGS[${idx}]}"
+            case "${arg}" in
+                -h|--help)
+                    printf "Usage: ai-workspace save [OPTIONS] [-m <message>] [paths...]\n\n"
+                    printf "Stages and commits manual knowledge changes in the external AI memory repository.\n\n"
+                    printf "Options:\n"
+                    printf "  -m, --message <msg>   Commit message (defaults to timestamped branch snapshot)\n"
+                    printf "  -d, --dry-run         Preview pending changes without staging or committing\n"
+                    exit 0
+                    ;;
+                -d|--dry-run)
+                    export DRY_RUN=true
+                    ;;
+                -m|--message)
+                    idx=$((idx + 1))
+                    if [[ ${idx} -ge ${#COMMAND_ARGS[@]} || -z "${COMMAND_ARGS[${idx}]}" ]]; then
+                        log_error "Option '${arg}' requires a commit message."
+                        exit 1
+                    fi
+                    save_msg="${COMMAND_ARGS[${idx}]}"
+                    ;;
+                --message=*|-m=*)
+                    save_msg="${arg#*=}"
+                    if [[ -z "${save_msg}" ]]; then
+                        log_error "Commit message cannot be empty."
+                        exit 1
+                    fi
+                    ;;
+                -*)
+                    log_error "Unknown option for save: ${arg}"
+                    exit 1
+                    ;;
+                *)
+                    save_paths+=("${arg}")
+                    ;;
+            esac
+            idx=$((idx + 1))
+        done
+
+        resolve_workspace_env ""
+        kb_save_changes "${save_msg}" "${save_paths[@]}" || exit $?
         ;;
 
     status)
